@@ -1,1 +1,65 @@
+generator client {
+  provider = "prisma-client-js"
+}
 
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  products Product[]
+}
+
+model Product {
+  id              Int         @id @default(autoincrement())
+  name            String
+  unit            String      // kg, litr, dona
+  price           Int         // so'mda, joriy narx
+  oldPrice        Int?
+  discountPercent Int         @default(0)
+  stock           Int         @default(0)
+  imageUrl        String?
+  active          Boolean     @default(true)
+  categoryId      Int
+  category        Category    @relation(fields: [categoryId], references: [id])
+  createdAt       DateTime    @default(now())
+  orderItems      OrderItem[]
+}
+
+model Customer {
+  id         Int      @id @default(autoincrement())
+  telegramId BigInt?  @unique
+  name       String
+  phone      String   @unique
+  address    String?
+  bonus      Int      @default(0)
+  createdAt  DateTime @default(now())
+  orders     Order[]
+}
+
+model Order {
+  id          Int         @id @default(autoincrement())
+  number      String      @unique
+  customerId  Int
+  customer    Customer    @relation(fields: [customerId], references: [id])
+  status      String      @default("NEW") // NEW, ACCEPTED, PREPARING, DELIVERING, DELIVERED, CANCELLED
+  paymentType String      // CASH, CARD
+  address     String
+  comment     String?
+  total       Int
+  createdAt   DateTime    @default(now())
+  items       OrderItem[]
+}
+
+model OrderItem {
+  id        Int     @id @default(autoincrement())
+  orderId   Int
+  order     Order   @relation(fields: [orderId], references: [id])
+  productId Int
+  product   Product @relation(fields: [productId], references: [id])
+  qty       Int
+  price     Int
+}
