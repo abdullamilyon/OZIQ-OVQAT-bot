@@ -1,1 +1,144 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Oziq-ovqat do'koni</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg:#111; --card:#1c1c1c; --accent:#FFC107; --text:#f2f2f2; --muted:#999; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, sans-serif; padding-bottom: 90px; }
+  header { position: sticky; top:0; background:var(--bg); padding:12px; z-index:5; }
+  input, select { width:100%; padding:10px; border-radius:10px; border:1px solid #333; background:var(--card); color:var(--text); }
+  .cats { display:flex; gap:8px; overflow-x:auto; padding:8px 0; }
+  .cats button { white-space:nowrap; padding:8px 14px; border-radius:20px; border:1px solid #333; background:var(--card); color:var(--text); }
+  .cats button.active { background:var(--accent); color:#111; border-color:var(--accent); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:12px; }
+  .card { background:var(--card); border-radius:14px; padding:10px; display:flex; flex-direction:column; gap:6px; }
+  .card img { width:100%; height:110px; object-fit:cover; border-radius:10px; background:#222; }
+  .name { font-weight:600; font-size:14px; }
+  .unit { color:var(--muted); font-size:12px; }
+  .old { text-decoration:line-through; color:var(--muted); font-size:12px; }
+  .price { color:var(--accent); font-weight:700; }
+  .badge { background:#e53935; color:#fff; font-size:11px; padding:2px 6px; border-radius:6px; align-self:flex-start; }
+  .add { background:var(--accent); color:#111; border:none; padding:8px; border-radius:10px; font-weight:600; }
+  .qty { display:flex; align-items:center; justify-content:space-between; }
+  .qty button { width:32px; height:32px; border-radius:8px; border:none; background:#333; color:#fff; }
+  .bar { position:fixed; bottom:0; left:0; right:0; background:var(--accent); color:#111; padding:14px; font-weight:700; text-align:center; border:none; font-size:16px; }
+  .form { padding:12px; display:none; flex-direction:column; gap:10px; }
+  .form.show { display:flex; }
+  .form input, .form textarea { font-size:15px; }
+  textarea { width:100%; padding:10px; border-radius:10px; border:1px solid #333; background:var(--card); color:var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <input id="search" placeholder="Mahsulot qidirish...">
+  <div class="cats" id="cats"></div>
+</header>
+<div class="grid" id="grid"></div>
 
+<div class="form" id="form">
+  <input id="fname" placeholder="Ism va familiya">
+  <input id="fphone" placeholder="Telefon raqami (+998...)">
+  <input id="faddress" placeholder="Yetkazib berish manzili">
+  <textarea id="fcomment" placeholder="Izoh"></textarea>
+  <select id="fpay"><option value="CASH">Naqd pul</option><option value="CARD">Kartadan</option></select>
+  <button class="bar" style="position:static" onclick="submitOrder()">Buyurtmani tasdiqlash</button>
+</div>
+
+<button class="bar" id="checkout" onclick="toggleForm()" style="display:none"></button>
+
+<script>
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+let products = [], categoryId = null, cart = {};
+
+const fmt = n => Number(n).toLocaleString('uz-UZ') + " so'm";
+
+async function loadCategories() {
+  const cats = await (await fetch('/api/categories')).json();
+  const el = document.getElementById('cats');
+  el.innerHTML = '<button class="active" data-id="">Barchasi</button>' +
+    cats.map(c => `<button data-id="${c.id}">${c.name}</button>`).join('');
+  el.onclick = e => {
+    if (e.target.tagName !== 'BUTTON') return;
+    categoryId = e.target.dataset.id || null;
+    el.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === e.target));
+    loadProducts();
+  };
+}
+
+async function loadProducts() {
+  const q = document.getElementById('search').value;
+  const params = new URLSearchParams();
+  if (categoryId) params.set('category', categoryId);
+  if (q) params.set('q', q);
+  products = await (await fetch('/api/products?' + params)).json();
+  render();
+}
+
+function render() {
+  document.getElementById('grid').innerHTML = products.map(p => {
+    const inCart = cart[p.id] || 0;
+    return `<div class="card">
+      <img src="${p.imageUrl || ''}" alt="">
+      <div class="name">${p.name}</div>
+      <div class="unit">1 ${p.unit}</div>
+      ${p.discountPercent ? `<span class="badge">-${p.discountPercent}%</span>` : ''}
+      ${p.oldPrice ? `<div class="old">${fmt(p.oldPrice)}</div>` : ''}
+      <div class="price">${fmt(p.price)}</div>
+      ${inCart ? `<div class="qty"><button onclick="chg(${p.id},-1)">−</button><span>${inCart}</span><button onclick="chg(${p.id},1)">+</button></div>`
+               : `<button class="add" onclick="chg(${p.id},1)">Savatga</button>`}
+    </div>`;
+  }).join('');
+  updateBar();
+}
+
+function chg(id, d) {
+  cart[id] = (cart[id] || 0) + d;
+  if (cart[id] <= 0) delete cart[id];
+  render();
+}
+
+function total() {
+  return Object.entries(cart).reduce((s, [id, q]) => {
+    const p = products.find(x => x.id == id);
+    return s + (p ? p.price * q : 0);
+  }, 0);
+}
+
+function updateBar() {
+  const count = Object.values(cart).reduce((a, b) => a + b, 0);
+  const btn = document.getElementById('checkout');
+  btn.style.display = count ? 'block' : 'none';
+  btn.textContent = `Buyurtma · ${count} ta · ${fmt(total())}`;
+}
+
+function toggleForm() {
+  document.getElementById('form').classList.toggle('show');
+  document.getElementById('checkout').style.display = 'none';
+}
+
+async function submitOrder() {
+  const body = {
+    initData: tg?.initData || '',
+    name: fname.value, phone: fphone.value, address: faddress.value,
+    comment: fcomment.value, paymentType: fpay.value,
+    items: Object.entries(cart).map(([productId, qty]) => ({ productId: Number(productId), qty })),
+  };
+  const res = await fetch('/api/orders', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error);
+  alert(`Buyurtma qabul qilindi. Raqam: ${data.number}`);
+  cart = {}; document.getElementById('form').classList.remove('show');
+  loadProducts();
+}
+
+document.getElementById('search').addEventListener('input', () => loadProducts());
+loadCategories(); loadProducts();
+</script>
+</body>
+</html>
